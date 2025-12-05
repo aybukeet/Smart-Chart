@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Chart Assistant - AI Powered</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+</head>
+
+<body>
+    <div class="container">
+        <header>
+            <h1>📊 Smart Chart Assistant</h1>
+            <p class="subtitle">AI-Powered Chart Detection & Recommendation Engine</p>
+        </header>
+
+        <main>
+            <!-- Upload Section -->
+            <section class="upload-section">
+                <div class="upload-area" id="uploadArea">
+                    <div class="upload-icon">📁</div>
+                    <h3>Drop your file here</h3>
+                    <p>or click to browse</p>
+                    <p class="file-types">Supports CSV files and chart images (PNG, JPG)</p>
+                    <input type="file" id="fileInput" accept=".csv,image/*" hidden>
+                </div>
+                <div class="file-info" id="fileInfo" style="display: none;">
+                    <span class="file-name" id="fileName"></span>
+                    <button class="btn-remove" id="removeFile">✕</button>
+                </div>
+            </section>
+
+            <!-- Detection Section (Image Mode) -->
+            <section class="detection-section" id="detectionSection" style="display: none;">
+                <h3>🔍 Detected Chart Type: <span id="detectedType"></span></h3>
+            </section>
+
+            <!-- Recommendations Section -->
+            <section class="recommendations-section" id="recommendationsSection" style="display: none;">
+                <h2>📋 Chart Recommendations</h2>
+                <div class="recommendation-info">
+                    <div class="recommended-chart">
+                        <span class="label">Recommended:</span>
+                        <span class="value" id="recommendedChart"></span>
+                    </div>
+                    <div class="reason">
+                        <span class="label">Why:</span>
+                        <span class="value" id="whyReason"></span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- All Valid Charts Section -->
+            <section class="all-charts-section" id="allChartsSection" style="display: none;">
+                <h3>All Valid Chart Types</h3>
+                <div class="charts-grid" id="allChartsGrid"></div>
+            </section>
+
+            <!-- Alternatives Section -->
+            <section class="alternatives-section" id="alternativesSection" style="display: none;">
+                <h3>Alternative Charts</h3>
+                <div class="alternatives-list" id="alternativesList"></div>
+            </section>
+
+            <!-- Action Buttons -->
+            <div class="action-section" id="actionSection" style="display: none;">
+                <button class="btn-draw exact-button" id="drawExactButton" style="display: none;">
+                    <span class="btn-icon">✨</span>
+                    Draw Exact Version
+                </button>
+                <button class="btn-draw" id="drawSuggestedButton">
+                    <span class="btn-icon">📊</span>
+                    Draw Suggested Chart
+                </button>
+            </div>
+
+            <!-- Chart Display Section -->
+            <section class="chart-section" id="chartSection" style="display: none;">
+                <h2>Generated Chart</h2>
+                <div class="chart-container">
+                    <canvas id="chartCanvas"></canvas>
+                    <div id="d3ChartContainer"></div>
+                </div>
+                <div class="chart-actions">
+                    <button class="btn-secondary" id="resetButton">Start Over</button>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <p>Powered by Chart.js & PapaParse & D3.js | AI Grafik Seçim Kılavuzu</p>
+        </footer>
+    </div>
+
+    <script src="d3_charts.js"></script>
+    <script src="app.js"></script>
+</body>
+
+</html>

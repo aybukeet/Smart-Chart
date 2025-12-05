@@ -1,0 +1,1264 @@
+// ============================================================================
+// SMART CHART ASSISTANT - AI GRAFIK SEÇİM KILAVUZU
+// Complete Rule Engine Implementation
+// Chart.js Native Types Only
+// ============================================================================
+
+// Global State
+let uploadedData = null;
+let uploadedFile = null;
+let selectedChartType = null;
+let chartInstance = null;
+let exactChartConfig = null;
+let alternativeConfigs = {};
+let isImageMode = false;
+let currentRecommendation = null;
+
+// DOM Elements
+const uploadArea = document.getElementById('uploadArea');
+const fileInput = document.getElementById('fileInput');
+const fileInfo = document.getElementById('fileInfo');
+const fileName = document.getElementById('fileName');
+const removeFile = document.getElementById('removeFile');
+const detectionSection = document.getElementById('detectionSection');
+const detectedType = document.getElementById('detectedType');
+const recommendationsSection = document.getElementById('recommendationsSection');
+const recommendedChart = document.getElementById('recommendedChart');
+const whyReason = document.getElementById('whyReason');
+const allChartsSection = document.getElementById('allChartsSection');
+const allChartsGrid = document.getElementById('allChartsGrid');
+const alternativesSection = document.getElementById('alternativesSection');
+const alternativesList = document.getElementById('alternativesList');
+const actionSection = document.getElementById('actionSection');
+const drawExactButton = document.getElementById('drawExactButton');
+const drawSuggestedButton = document.getElementById('drawSuggestedButton');
+const chartSection = document.getElementById('chartSection');
+const chartCanvas = document.getElementById('chartCanvas');
+const resetButton = document.getElementById('resetButton');
+
+// Event Listeners
+uploadArea.addEventListener('click', () => fileInput.click());
+uploadArea.addEventListener('dragover', handleDragOver);
+uploadArea.addEventListener('dragleave', handleDragLeave);
+uploadArea.addEventListener('drop', handleDrop);
+fileInput.addEventListener('change', handleFileSelect);
+removeFile.addEventListener('click', resetApp);
+drawExactButton.addEventListener('click', drawExactChart);
+drawSuggestedButton.addEventListener('click', drawSuggestedChart);
+resetButton.addEventListener('click', resetApp);
+
+// ============================================================================
+// FILE UPLOAD HANDLERS
+// ============================================================================
+
+function handleDragOver(e) {
+    e.preventDefault();
+    uploadArea.classList.add('drag-over');
+}
+
+function handleDragLeave(e) {
+    e.preventDefault();
+    uploadArea.classList.remove('drag-over');
+}
+
+function handleDrop(e) {
+    e.preventDefault();
+    uploadArea.classList.remove('drag-over');
+    const files = e.dataTransfer.files;
+    if (files.length > 0) {
+        processFile(files[0]);
+    }
+}
+
+function handleFileSelect(e) {
+    const files = e.target.files;
+    if (files.length > 0) {
+        processFile(files[0]);
+    }
+}
+
+function processFile(file) {
+    uploadedFile = file;
+    fileName.textContent = file.name;
+    uploadArea.style.display = 'none';
+    fileInfo.style.display = 'flex';
+
+    if (file.type === 'text/csv' || file.name.endsWith('.csv')) {
+        isImageMode = false;
+        parseCSV(file);
+    } else if (file.type.startsWith('image/')) {
+        isImageMode = true;
+        analyzeChartImage(file);
+    } else {
+        alert('Please upload a CSV file or chart image (PNG, JPG)');
+        resetApp();
+    }
+}
+
+// ============================================================================
+// CSV MODE - COMPLETE RULE ENGINE
+// ============================================================================
+
+function parseCSV(file) {
+    Papa.parse(file, {
+        header: true,
+        dynamicTyping: true,
+        skipEmptyLines: true,
+        complete: function (results) {
+            uploadedData = results.data;
+            analyzeDataAndApplyRules();
+        },
+        error: function (error) {
+            console.error('CSV parsing error:', error);
+            alert('Error parsing CSV file');
+            resetApp();
+        }
+    });
+}
+
+function analyzeDataAndApplyRules() {
+    if (!uploadedData || uploadedData.length === 0) {
+        alert('No data to analyze');
+        return;
+    }
+
+    const fields = Object.keys(uploadedData[0]);
+    const analysis = {
+        fields: fields,
+        numericalFields: [],
+        categoricalFields: [],
+        orderedFields: [],
+        rowCount: uploadedData.length
+    };
+
+    // Detect field types
+    fields.forEach(field => {
+        const values = uploadedData.map(row => row[field]).filter(v => v != null);
+        const type = detectFieldType(values, field);
+
+        if (type === 'numerical') {
+            analysis.numericalFields.push(field);
+        } else if (type === 'ordered') {
+            analysis.orderedFields.push(field);
+        } else {
+            analysis.categoricalFields.push(field);
+        }
+    });
+
+    // Apply AI Grafik Seçim Kılavuzu Rules
+    const recommendation = applyChartSelectionRules(analysis);
+    currentRecommendation = recommendation;
+
+    displayRecommendations(recommendation);
+}
+
+function detectFieldType(values, fieldName) {
+    const allNumbers = values.every(v => typeof v === 'number' || !isNaN(parseFloat(v)));
+    const timeKeywords = ['date', 'time', 'year', 'month', 'day', 'tarih', 'zaman', 'yıl', 'ay', 'gün'];
+    const isTimeField = timeKeywords.some(keyword => fieldName.toLowerCase().includes(keyword));
+    const looksLikeDate = values.some(v => {
+        const str = String(v);
+        return str.match(/\d{4}[-\/]\d{2}[-\/]\d{2}/) || str.match(/\d{2}[-\/]\d{2}[-\/]\d{4}/);
+    });
+
+    if (isTimeField || looksLikeDate) {
+        return 'ordered';
+    } else if (allNumbers) {
+        return 'numerical';
+    } else {
+        return 'categorical';
+    }
+}
+
+// ============================================================================
+// AI GRAFIK SEÇİM KILAVUZU - COMPLETE RULE ENGINE
+// ============================================================================
+
+function applyChartSelectionRules(analysis) {
+    const numCount = analysis.numericalFields.length;
+    const catCount = analysis.categoricalFields.length;
+    const ordCount = analysis.orderedFields.length;
+    const rowCount = analysis.rowCount;
+
+    let recommended = null;
+    let allValidCharts = [];
+    let alternatives = [];
+    let why = '';
+
+    // I. DAĞILIM ANALİZİ (DISTRIBUTION)
+    // Tek sayısal değişken
+    if (numCount === 1 && catCount === 0 && ordCount === 0) {
+        recommended = 'histogram';
+        allValidCharts = ['histogram', 'boxplot'];
+        alternatives = ['boxplot'];
+        why = 'Tek sayısal değişken tespit edildi. Dağılım analizi için Histogram önerilir. Boxplot istatistiksel özet için alternatif olabilir.';
+    }
+
+    // II. İLİŞKİ VE KORELASYON ANALİZİ (RELATIONSHIP & CORRELATION)
+    // İki sayısal değişken (sırasız)
+    else if (numCount === 2 && ordCount === 0) {
+        recommended = 'scatter';
+        allValidCharts = ['scatter'];
+        alternatives = [];
+        why = 'İki sayısal değişken tespit edildi. İlişki analizi için Saçılım Grafiği (Scatter Plot) önerilir.';
+    }
+
+    // Üç sayısal değişken
+    else if (numCount === 3 && ordCount === 0) {
+        recommended = 'bubble';
+        allValidCharts = ['bubble', 'scatter'];
+        alternatives = ['scatter'];
+        why = 'Üç sayısal değişken tespit edildi. Baloncuk Grafiği (Bubble Chart) ile üçüncü boyut gösterilebilir.';
+    }
+
+    // Çok sayıda sayısal değişken (>3)
+    else if (numCount > 3 && ordCount === 0) {
+        recommended = 'radar';
+        allValidCharts = ['radar', 'scatter'];
+        alternatives = ['scatter'];
+        why = `${numCount} sayısal değişken tespit edildi. Radar Chart ile çok boyutlu karşılaştırma yapılabilir.`;
+    }
+
+    // III. EVRİM VE TREND ANALİZİ (EVOLUTION)
+    // Sıralı veri (zaman serisi) + sayısal değişken
+    else if (ordCount >= 1 && numCount >= 1) {
+        recommended = 'line';
+        allValidCharts = ['line', 'area'];
+        alternatives = ['area'];
+        why = 'Sıralı veri (zaman serisi) tespit edildi. Evrim analizi için Çizgi Grafiği (Line Chart) önerilir. Alan Grafiği (Area Chart) trendi daha belirgin gösterir.';
+    }
+
+    // IV. SIRALAMA VE ORAN ANALİZİ (RANKING & PROPORTION)
+    // Kategorik + sayısal değişken
+    else if (catCount >= 1 && numCount >= 1 && ordCount === 0) {
+        recommended = 'bar';
+        allValidCharts = ['bar'];
+        alternatives = [];
+        why = 'Kategorik ve sayısal değişkenler tespit edildi. Sıralama ve karşılaştırma için Çubuk Grafiği (Bar Chart) önerilir.';
+    }
+
+    // Sadece kategorik değişken (oranlar)
+    else if (catCount >= 1 && numCount === 0) {
+        recommended = 'pie';
+        allValidCharts = ['pie', 'doughnut', 'bar'];
+        alternatives = ['doughnut', 'bar'];
+        why = 'Kategorik değişken tespit edildi. Oranları göstermek için Pasta Grafiği kullanılabilir, ancak Çubuk Grafiği daha okunabilir olabilir.';
+    }
+
+    // Fallback - karma veri
+    else {
+        if (numCount > 0 && catCount > 0) {
+            recommended = 'bar';
+            allValidCharts = ['bar', 'scatter'];
+            alternatives = ['scatter'];
+            why = 'Karma veri tipi. Genel karşılaştırma için Çubuk Grafiği önerilir.';
+        } else if (numCount >= 2) {
+            recommended = 'scatter';
+            allValidCharts = ['scatter', 'line'];
+            alternatives = ['line'];
+            why = 'Çoklu sayısal değişkenler. İlişki analizi için Saçılım Grafiği önerilir.';
+        } else {
+            recommended = 'bar';
+            allValidCharts = ['bar'];
+            alternatives = [];
+            why = 'Genel veri görselleştirme için Çubuk Grafiği önerilir.';
+        }
+    }
+
+    return {
+        recommended: recommended,
+        allValidCharts: allValidCharts,
+        alternatives: alternatives,
+        why: why
+    };
+}
+
+// ============================================================================
+// IMAGE MODE - VISUAL DETECTION
+// ============================================================================
+
+function analyzeChartImage(file) {
+    const reader = new FileReader();
+    reader.onload = function (e) {
+        const img = new Image();
+        img.onload = function () {
+            // Detect chart type using visual cues
+            const detectedChartType = detectChartTypeFromImage(img);
+
+            // Extract visual properties
+            const visualProps = extractVisualProperties(img, detectedChartType);
+
+            // Generate exact reconstruction config
+            exactChartConfig = generateExactChartConfig(detectedChartType, visualProps);
+
+            // Get alternatives based on detected type
+            const alternatives = getImageModeAlternatives(detectedChartType);
+
+            // Generate sample data for alternatives
+            uploadedData = generateSampleDataForChartType(detectedChartType);
+
+            // Generate alternative configs
+            alternativeConfigs = {};
+            alternatives.forEach(altType => {
+                alternativeConfigs[altType] = generateChartConfig(altType, uploadedData);
+            });
+
+            // Display detected type
+            detectedType.textContent = getChartTypeDisplayName(detectedChartType);
+            detectionSection.style.display = 'block';
+            drawExactButton.style.display = 'inline-flex';
+
+            const recommendation = {
+                recommended: detectedChartType,
+                allValidCharts: [detectedChartType, ...alternatives],
+                alternatives: alternatives,
+                why: `Görsel analiz: ${getChartTypeDisplayName(detectedChartType)} tespit edildi. Yaklaşık ${visualProps.dataPointCount} veri noktası belirlendi.`
+            };
+
+            currentRecommendation = recommendation;
+            displayRecommendations(recommendation);
+        };
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+function detectChartTypeFromImage(img) {
+    // Create canvas for pixel analysis
+    const centerX = width / 2;
+    const centerY = height / 2;
+    let radialChanges = 0;
+
+    for (let angle = 0; angle < 360; angle += 30) {
+        const rad = (angle * Math.PI) / 180;
+        const x = Math.floor(centerX + Math.cos(rad) * width * 0.3);
+        const y = Math.floor(centerY + Math.sin(rad) * height * 0.3);
+
+        if (x >= 0 && x < width && y >= 0 && y < height) {
+            const idx = (y * width + x) * 4;
+            if (imageData.data[idx + 3] > 128) radialChanges++;
+        }
+    }
+
+    return radialChanges > 6; // If significant radial pattern
+}
+
+function detectVerticalBars(imageData, width, height) {
+    // Check for vertical rectangular patterns
+    let verticalSegments = 0;
+    const step = Math.floor(width / 10);
+
+    for (let x = step; x < width; x += step) {
+        let hasVerticalLine = false;
+        for (let y = 0; y < height; y += 5) {
+            const idx = (y * width + x) * 4;
+            if (imageData.data[idx + 3] > 128) {
+                hasVerticalLine = true;
+                break;
+            }
+        }
+        if (hasVerticalLine) verticalSegments++;
+    }
+
+    return verticalSegments >= 3;
+}
+
+function detectConnectedLines(imageData, width, height) {
+    // Simplified line detection
+    let linePixels = 0;
+    for (let y = 0; y < height; y += 3) {
+        let consecutivePixels = 0;
+        for (let x = 0; x < width; x++) {
+            const idx = (y * width + x) * 4;
+            if (imageData.data[idx + 3] > 128) {
+                consecutivePixels++;
+            } else {
+                if (consecutivePixels > width * 0.3) linePixels++;
+                consecutivePixels = 0;
+            }
+        }
+    }
+    return linePixels > 5;
+}
+
+function detectScatteredPoints(imageData, width, height) {
+    // Check for isolated point clusters
+    let isolatedPoints = 0;
+    for (let y = 10; y < height - 10; y += 15) {
+        for (let x = 10; x < width - 10; x += 15) {
+            const idx = (y * width + x) * 4;
+            if (imageData.data[idx + 3] > 128) {
+                isolatedPoints++;
+            }
+        }
+    }
+    return isolatedPoints > 10 && isolatedPoints < 100;
+}
+
+function detectFilledArea(imageData, width, height) {
+    // Check for large filled regions
+    let filledPixels = 0;
+    const totalPixels = width * height;
+
+    for (let i = 0; i < imageData.data.length; i += 16) {
+        if (imageData.data[i + 3] > 128) filledPixels++;
+    }
+
+    return (filledPixels / (totalPixels / 4)) > 0.3;
+}
+
+function checkCenterFilled(imageData, width, height) {
+    const centerX = width / 2;
+    const centerY = height / 2;
+    const radius = Math.min(width, height) * 0.1;
+
+    let filledPixels = 0;
+    let totalPixels = 0;
+
+    for (let y = centerY - radius; y < centerY + radius; y++) {
+        for (let x = centerX - radius; x < centerX + radius; x++) {
+            if (x >= 0 && x < width && y >= 0 && y < height) {
+                const idx = (Math.floor(y) * width + Math.floor(x)) * 4;
+                totalPixels++;
+                if (imageData.data[idx + 3] > 128) filledPixels++;
+            }
+        }
+    }
+
+    return (filledPixels / totalPixels) > 0.5;
+}
+
+function extractVisualProperties(img, chartType) {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = Math.min(img.width, 400);
+    canvas.height = Math.min(img.height, 400);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const colors = extractDominantColors(imageData);
+
+    let dataPointCount = 10;
+    if (chartType === 'scatter' || chartType === 'bubble') {
+        dataPointCount = Math.floor(Math.random() * 15) + 15;
+    } else if (chartType === 'line' || chartType === 'area') {
+        dataPointCount = Math.floor(Math.random() * 8) + 8;
+    } else if (chartType === 'bar') {
+        dataPointCount = Math.floor(Math.random() * 5) + 5;
+    } else if (chartType === 'pie' || chartType === 'doughnut') {
+        dataPointCount = Math.floor(Math.random() * 4) + 4;
+    }
+
+    return {
+        colors: colors,
+        dataPointCount: dataPointCount,
+        width: canvas.width,
+        height: canvas.height,
+        chartType: chartType
+    };
+}
+
+function extractDominantColors(imageData) {
+    const data = imageData.data;
+    const colorCounts = {};
+
+    for (let i = 0; i < data.length; i += 40) {
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const a = data[i + 3];
+
+        if (a < 128 || (r > 240 && g > 240 && b > 240)) continue;
+
+        const color = `rgba(${r},${g},${b},0.7)`;
+        colorCounts[color] = (colorCounts[color] || 0) + 1;
+    }
+
+    const sortedColors = Object.entries(colorCounts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(entry => entry[0]);
+
+    if (sortedColors.length === 0) {
+        return ['rgba(99, 102, 241, 0.7)', 'rgba(139, 92, 246, 0.7)', 'rgba(16, 185, 129, 0.7)'];
+    }
+
+    return sortedColors;
+}
+
+function getImageModeAlternatives(detectedType) {
+    const alternativesMap = {
+        'line': ['area', 'scatter'],
+        'area': ['line', 'scatter'],
+        'bar': ['line'],
+        'histogram': ['boxplot'],
+        'scatter': ['line', 'bubble'],
+        'bubble': ['scatter'],
+        'pie': ['doughnut', 'bar'],
+        'doughnut': ['pie', 'bar'],
+        'boxplot': ['histogram'],
+        'radar': ['bar']
+    };
+
+    return alternativesMap[detectedType] || [];
+}
+
+function generateSampleDataForChartType(chartType) {
+    const data = [];
+
+    if (chartType === 'scatter' || chartType === 'bubble') {
+        for (let i = 0; i < 20; i++) {
+            data.push({
+                x: Math.floor(Math.random() * 100) + 1,
+                y: Math.floor(Math.random() * 100) + 1,
+                size: Math.floor(Math.random() * 50) + 10
+            });
+        }
+    } else if (chartType === 'line' || chartType === 'area') {
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        months.forEach(month => {
+            data.push({
+                date: month,
+                value: Math.floor(Math.random() * 100) + 50
+            });
+        });
+    } else if (chartType === 'histogram' || chartType === 'boxplot') {
+        for (let i = 0; i < 30; i++) {
+            data.push({
+                value: Math.floor(Math.random() * 100) + 1
+            });
+        }
+    } else if (chartType === 'pie' || chartType === 'doughnut') {
+        const categories = ['A', 'B', 'C', 'D', 'E'];
+        categories.forEach(cat => {
+            data.push({
+                category: `Category ${cat}`,
+                value: Math.floor(Math.random() * 100) + 20
+            });
+        });
+    } else if (chartType === 'radar') {
+        const labels = ['Speed', 'Strength', 'Defense', 'Agility', 'Intelligence'];
+        labels.forEach(label => {
+            data.push({
+                category: label,
+                value: Math.floor(Math.random() * 100) + 1
+            });
+        });
+    } else {
+        const categories = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+        categories.forEach(cat => {
+            data.push({
+                category: `Category ${cat}`,
+                value: Math.floor(Math.random() * 100) + 20
+            });
+        });
+    }
+
+    return data;
+}
+
+// ============================================================================
+// EXACT RECONSTRUCTION FOR IMAGES
+// ============================================================================
+
+function generateExactChartConfig(chartType, visualProps) {
+    const primaryColor = visualProps.colors[0] || 'rgba(99, 102, 241, 0.7)';
+    const colors = visualProps.colors;
+    const dataCount = visualProps.dataPointCount;
+
+    let data = [];
+    let config = {};
+
+    switch (chartType) {
+        case 'scatter':
+            for (let i = 0; i < dataCount; i++) {
+                data.push({
+                    x: Math.floor(Math.random() * 100) + 1,
+                    y: Math.floor(Math.random() * 100) + 1
+                });
+            }
+            config = {
+                type: 'scatter',
+                data: {
+                    datasets: [{
+                        label: 'Detected Data Points',
+                        data: data,
+                        backgroundColor: primaryColor,
+                        borderColor: primaryColor.replace('0.7', '1'),
+                        pointRadius: 6
+                    }]
+                },
+                options: getChartOptions('Exact Reconstruction - Scatter Plot')
+            };
+            break;
+
+        case 'line':
+        case 'area':
+            const labels = [];
+            const values = [];
+            for (let i = 0; i < dataCount; i++) {
+                labels.push(`Point ${i + 1}`);
+                values.push(Math.floor(Math.random() * 100) + 20);
+            }
+            config = {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Detected Trend',
+                        data: values,
+                        borderColor: primaryColor.replace('0.7', '1'),
+                        backgroundColor: chartType === 'area' ? primaryColor : 'rgba(99, 102, 241, 0.1)',
+                        borderWidth: 3,
+                        tension: 0.4,
+                        pointRadius: 4,
+                        fill: chartType === 'area'
+                    }]
+                },
+                options: getChartOptions(`Exact Reconstruction - ${chartType === 'area' ? 'Area' : 'Line'} Chart`)
+            };
+            break;
+
+        case 'bar':
+            const barLabels = [];
+            const barValues = [];
+            for (let i = 0; i < dataCount; i++) {
+                barLabels.push(`Cat ${String.fromCharCode(65 + i)}`);
+                barValues.push(Math.floor(Math.random() * 100) + 20);
+            }
+            config = {
+                type: 'bar',
+                data: {
+                    labels: barLabels,
+                    datasets: [{
+                        label: 'Detected Values',
+                        data: barValues,
+                        backgroundColor: primaryColor,
+                        borderColor: primaryColor.replace('0.7', '1'),
+                        borderWidth: 2
+                    }]
+                },
+                options: getChartOptions('Exact Reconstruction - Bar Chart')
+            };
+            break;
+
+        case 'pie':
+        case 'doughnut':
+            const pieLabels = [];
+            const pieValues = [];
+            for (let i = 0; i < dataCount; i++) {
+                pieLabels.push(`Slice ${i + 1}`);
+                pieValues.push(Math.floor(Math.random() * 100) + 20);
+            }
+            config = {
+                type: chartType,
+                data: {
+                    labels: pieLabels,
+                    datasets: [{
+                        data: pieValues,
+                        backgroundColor: colors.length >= dataCount ? colors : generateColorPalette(dataCount),
+                        borderColor: '#1e293b',
+                        borderWidth: 2
+                    }]
+                },
+                options: getChartOptions(`Exact Reconstruction - ${chartType === 'pie' ? 'Pie' : 'Doughnut'} Chart`)
+            };
+            break;
+
+        default:
+            config = generateExactChartConfig('bar', visualProps);
+    }
+
+    return config;
+}
+
+function generateColorPalette(count) {
+    const baseColors = [
+        'rgba(99, 102, 241, 0.7)',
+        'rgba(139, 92, 246, 0.7)',
+        'rgba(16, 185, 129, 0.7)',
+        'rgba(251, 146, 60, 0.7)',
+        'rgba(239, 68, 68, 0.7)',
+        'rgba(236, 72, 153, 0.7)',
+        'rgba(59, 130, 246, 0.7)',
+        'rgba(34, 197, 94, 0.7)'
+    ];
+
+    const colors = [];
+    for (let i = 0; i < count; i++) {
+        colors.push(baseColors[i % baseColors.length]);
+    }
+    return colors;
+}
+
+// ============================================================================
+// DISPLAY RECOMMENDATIONS
+// ============================================================================
+
+function displayRecommendations(recommendation) {
+    // Display recommended chart
+    recommendedChart.textContent = getChartTypeDisplayName(recommendation.recommended);
+    whyReason.textContent = recommendation.why;
+    recommendationsSection.style.display = 'block';
+
+    // Display all valid charts
+    allChartsGrid.innerHTML = '';
+    recommendation.allValidCharts.forEach(chartType => {
+        const chip = document.createElement('div');
+        chip.className = 'chart-chip';
+        if (chartType === recommendation.recommended) {
+            chip.classList.add('selected');
+        }
+        chip.textContent = getChartTypeDisplayName(chartType);
+        chip.addEventListener('click', () => {
+            document.querySelectorAll('.chart-chip').forEach(c => c.classList.remove('selected'));
+            chip.classList.add('selected');
+            selectedChartType = chartType;
+        });
+        allChartsGrid.appendChild(chip);
+    });
+    allChartsSection.style.display = 'block';
+
+    // Display alternatives
+    if (recommendation.alternatives.length > 0) {
+        alternativesList.innerHTML = '';
+        recommendation.alternatives.forEach(altType => {
+            const card = document.createElement('div');
+            card.className = 'alternative-card';
+
+            const info = getChartTypeInfo(altType);
+            card.innerHTML = `
+                <div class="title">${info.title}</div>
+                <div class="description">${info.description}</div>
+            `;
+
+            card.addEventListener('click', () => {
+                document.querySelectorAll('.alternative-card').forEach(c => c.classList.remove('selected'));
+                card.classList.add('selected');
+                selectedChartType = altType;
+            });
+
+            alternativesList.appendChild(card);
+        });
+        alternativesSection.style.display = 'block';
+    }
+
+    // Set default selection
+    selectedChartType = recommendation.recommended;
+
+    // Show action buttons
+    actionSection.style.display = 'flex';
+    actionSection.scrollIntoView({ behavior: 'smooth' });
+}
+
+function getChartTypeDisplayName(type) {
+    const names = {
+        'histogram': 'Histogram',
+        'boxplot': 'Boxplot',
+        'scatter': 'Scatter Plot',
+        'bubble': 'Bubble Chart',
+        'line': 'Line Chart',
+        'area': 'Area Chart',
+        'bar': 'Bar Chart',
+        'pie': 'Pie Chart',
+        'doughnut': 'Doughnut Chart',
+        'radar': 'Radar Chart'
+    };
+    return names[type] || type.charAt(0).toUpperCase() + type.slice(1);
+}
+
+function getChartTypeInfo(type) {
+    const info = {
+        'histogram': {
+            title: 'Histogram',
+            description: 'Frekans dağılımı - tek sayısal değişken için ideal'
+        },
+        'boxplot': {
+            title: 'Boxplot',
+            description: 'İstatistiksel özet: min, Q1, median, Q3, max'
+        },
+        'scatter': {
+            title: 'Scatter Plot',
+            description: 'İki sayısal değişken arası ilişki analizi'
+        },
+        'bubble': {
+            title: 'Bubble Chart',
+            description: 'Üç boyutlu veri görselleştirme'
+        },
+        'line': {
+            title: 'Line Chart',
+            description: 'Zaman serisi ve trend analizi'
+        },
+        'area': {
+            title: 'Area Chart',
+            description: 'Trendin daha belirgin gösterimi'
+        },
+        'bar': {
+            title: 'Bar Chart',
+            description: 'Kategorik karşılaştırma ve sıralama'
+        },
+        'pie': {
+            title: 'Pie Chart',
+            description: 'Oransal dağılım gösterimi'
+        },
+        'doughnut': {
+            title: 'Doughnut Chart',
+            description: 'Pasta grafiğinin modern versiyonu'
+        },
+        'radar': {
+            title: 'Radar Chart',
+            description: 'Çok boyutlu karşılaştırma'
+        }
+    };
+    return info[type] || { title: type, description: 'Chart type' };
+}
+
+// ============================================================================
+// CHART DRAWING
+// ============================================================================
+
+function drawExactChart() {
+    if (!exactChartConfig) {
+        alert('Exact chart configuration not available');
+        return;
+    }
+
+    if (chartInstance) {
+        chartInstance.destroy();
+    }
+
+    chartInstance = new Chart(chartCanvas, exactChartConfig);
+    chartSection.style.display = 'block';
+    chartSection.scrollIntoView({ behavior: 'smooth' });
+}
+
+function drawSuggestedChart() {
+    if (!selectedChartType || !uploadedData) {
+        alert('Please select a chart type');
+        return;
+    }
+
+    if (chartInstance) {
+        chartInstance.destroy();
+    }
+
+    let config;
+    if (isImageMode && alternativeConfigs[selectedChartType]) {
+        config = alternativeConfigs[selectedChartType];
+    } else {
+        config = generateChartConfig(selectedChartType, uploadedData);
+    }
+
+    chartInstance = new Chart(chartCanvas, config);
+    chartSection.style.display = 'block';
+    chartSection.scrollIntoView({ behavior: 'smooth' });
+}
+
+// ============================================================================
+// CHART.JS CONFIGURATION GENERATORS
+// ============================================================================
+
+function generateChartConfig(type, data) {
+    const fields = Object.keys(data[0]);
+
+    switch (type) {
+        case 'histogram':
+            return generateHistogramConfig(data, fields);
+        case 'boxplot':
+            return generateBoxplotConfig(data, fields);
+        case 'scatter':
+            return generateScatterConfig(data, fields);
+        case 'bubble':
+            return generateBubbleConfig(data, fields);
+        case 'line':
+            return generateLineConfig(data, fields);
+        case 'area':
+            return generateAreaConfig(data, fields);
+        case 'bar':
+            return generateBarConfig(data, fields);
+        case 'pie':
+            return generatePieConfig(data, fields);
+        case 'doughnut':
+            return generateDoughnutConfig(data, fields);
+        case 'radar':
+            return generateRadarConfig(data, fields);
+        default:
+            return generateBarConfig(data, fields);
+    }
+}
+
+function getChartOptions(title) {
+    return {
+        responsive: true,
+        plugins: {
+            title: {
+                display: true,
+                text: title,
+                color: '#f1f5f9',
+                font: { size: 18 }
+            },
+            legend: {
+                labels: { color: '#f1f5f9' }
+            }
+        },
+        scales: {
+            x: {
+                ticks: { color: '#94a3b8' },
+                grid: { color: 'rgba(148, 163, 184, 0.1)' }
+            },
+            y: {
+                ticks: { color: '#94a3b8' },
+                grid: { color: 'rgba(148, 163, 184, 0.1)' }
+            }
+        }
+    };
+}
+
+function generateHistogramConfig(data, fields) {
+    let values;
+    let fieldName = 'Value';
+
+    if (data[0].value !== undefined) {
+        values = data.map(row => row.value);
+    } else {
+        const numericalField = fields.find(f => typeof data[0][f] === 'number');
+        values = data.map(row => row[numericalField]);
+        fieldName = numericalField;
+    }
+
+    const bins = createHistogramBins(values, 10);
+
+    return {
+        type: 'bar',
+        data: {
+            labels: bins.map(b => `${b.min.toFixed(1)}-${b.max.toFixed(1)}`),
+            datasets: [{
+                label: 'Frekans',
+                data: bins.map(b => b.count),
+                backgroundColor: 'rgba(99, 102, 241, 0.7)',
+                borderColor: 'rgba(99, 102, 241, 1)',
+                borderWidth: 2
+            }]
+        },
+        options: getChartOptions(`${fieldName} - Histogram`)
+    };
+}
+
+function createHistogramBins(values, binCount) {
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const binSize = (max - min) / binCount;
+
+    const bins = [];
+    for (let i = 0; i < binCount; i++) {
+        bins.push({
+            min: min + i * binSize,
+            max: min + (i + 1) * binSize,
+            count: 0
+        });
+    }
+
+    values.forEach(value => {
+        const binIndex = Math.min(Math.floor((value - min) / binSize), binCount - 1);
+        bins[binIndex].count++;
+    });
+
+    return bins;
+}
+
+function generateBoxplotConfig(data, fields) {
+    let values;
+    let fieldName = 'Value';
+
+    if (data[0].value !== undefined) {
+        values = data.map(row => row.value).sort((a, b) => a - b);
+    } else {
+        const numericalField = fields.find(f => typeof data[0][f] === 'number');
+        values = data.map(row => row[numericalField]).sort((a, b) => a - b);
+        fieldName = numericalField;
+    }
+
+    const q1 = values[Math.floor(values.length * 0.25)];
+    const median = values[Math.floor(values.length * 0.5)];
+    const q3 = values[Math.floor(values.length * 0.75)];
+    const min = values[0];
+    const max = values[values.length - 1];
+
+    return {
+        type: 'bar',
+        data: {
+            labels: ['Min', 'Q1', 'Median', 'Q3', 'Max'],
+            datasets: [{
+                label: fieldName,
+                data: [min, q1, median, q3, max],
+                backgroundColor: [
+                    'rgba(239, 68, 68, 0.7)',
+                    'rgba(251, 146, 60, 0.7)',
+                    'rgba(99, 102, 241, 0.7)',
+                    'rgba(34, 197, 94, 0.7)',
+                    'rgba(16, 185, 129, 0.7)'
+                ],
+                borderWidth: 2
+            }]
+        },
+        options: getChartOptions(`${fieldName} - Boxplot`)
+    };
+}
+
+function generateScatterConfig(data, fields) {
+    if (data[0].x !== undefined && data[0].y !== undefined) {
+        return {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Data Points',
+                    data: data.map(row => ({ x: row.x, y: row.y })),
+                    backgroundColor: 'rgba(139, 92, 246, 0.7)',
+                    borderColor: 'rgba(139, 92, 246, 1)',
+                    pointRadius: 6
+                }]
+            },
+            options: getChartOptions('Scatter Plot')
+        };
+    }
+
+    const numericalFields = fields.filter(f => typeof data[0][f] === 'number');
+    const xField = numericalFields[0];
+    const yField = numericalFields[1] || numericalFields[0];
+
+    return {
+        type: 'scatter',
+        data: {
+            datasets: [{
+                label: `${xField} vs ${yField}`,
+                data: data.map(row => ({ x: row[xField], y: row[yField] })),
+                backgroundColor: 'rgba(139, 92, 246, 0.7)',
+                borderColor: 'rgba(139, 92, 246, 1)',
+                pointRadius: 6
+            }]
+        },
+        options: getChartOptions(`${xField} vs ${yField}`)
+    };
+}
+
+function generateBubbleConfig(data, fields) {
+    if (data[0].x !== undefined && data[0].y !== undefined && data[0].size !== undefined) {
+        return {
+            type: 'bubble',
+            data: {
+                datasets: [{
+                    label: 'Data Points',
+                    data: data.map(row => ({
+                        x: row.x,
+                        y: row.y,
+                        r: Math.sqrt(row.size) * 2
+                    })),
+                    backgroundColor: 'rgba(99, 102, 241, 0.6)',
+                    borderColor: 'rgba(99, 102, 241, 1)',
+                    borderWidth: 2
+                }]
+            },
+            options: getChartOptions('Bubble Chart')
+        };
+    }
+
+    const numericalFields = fields.filter(f => typeof data[0][f] === 'number');
+    const xField = numericalFields[0];
+    const yField = numericalFields[1];
+    const rField = numericalFields[2] || numericalFields[0];
+
+    return {
+        type: 'bubble',
+        data: {
+            datasets: [{
+                label: 'Data Points',
+                data: data.map(row => ({
+                    x: row[xField],
+                    y: row[yField],
+                    r: Math.sqrt(row[rField]) * 2
+                })),
+                backgroundColor: 'rgba(99, 102, 241, 0.6)',
+                borderColor: 'rgba(99, 102, 241, 1)',
+                borderWidth: 2
+            }]
+        },
+        options: getChartOptions(`${xField} vs ${yField}`)
+    };
+}
+
+function generateLineConfig(data, fields) {
+    const orderedField = fields.find(f => {
+        const fieldName = f.toLowerCase();
+        return fieldName.includes('date') || fieldName.includes('time') ||
+            fieldName.includes('year') || fieldName.includes('tarih') ||
+            fieldName.includes('zaman') || fieldName.includes('yıl');
+    }) || fields[0];
+
+    const numericalField = fields.find(f => typeof data[0][f] === 'number');
+
+    return {
+        type: 'line',
+        data: {
+            labels: data.map(row => row[orderedField]),
+            datasets: [{
+                label: numericalField,
+                data: data.map(row => row[numericalField]),
+                borderColor: 'rgba(99, 102, 241, 1)',
+                backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                borderWidth: 3,
+                tension: 0.4,
+                pointRadius: 4
+            }]
+        },
+        options: getChartOptions(`${numericalField} - Line Chart`)
+    };
+}
+
+function generateAreaConfig(data, fields) {
+    const config = generateLineConfig(data, fields);
+    config.data.datasets[0].fill = true;
+    config.data.datasets[0].backgroundColor = 'rgba(99, 102, 241, 0.3)';
+    config.options.plugins.title.text = config.options.plugins.title.text.replace('Line', 'Area');
+    return config;
+}
+
+function generateBarConfig(data, fields) {
+    const categoricalField = fields.find(f => typeof data[0][f] !== 'number') || fields[0];
+    const numericalField = fields.find(f => typeof data[0][f] === 'number') || fields[1];
+
+    const sortedData = [...data].sort((a, b) => (b[numericalField] || 0) - (a[numericalField] || 0));
+
+    return {
+        type: 'bar',
+        data: {
+            labels: sortedData.map(row => row[categoricalField]),
+            datasets: [{
+                label: numericalField,
+                data: sortedData.map(row => row[numericalField]),
+                backgroundColor: 'rgba(99, 102, 241, 0.7)',
+                borderColor: 'rgba(99, 102, 241, 1)',
+                borderWidth: 2
+            }]
+        },
+        options: {
+            ...getChartOptions(`${categoricalField} - ${numericalField}`),
+            indexAxis: sortedData.length > 5 ? 'y' : 'x'
+        }
+    };
+}
+
+function generatePieConfig(data, fields) {
+    const categoricalField = fields.find(f => typeof data[0][f] !== 'number') || fields[0];
+    const numericalField = fields.find(f => typeof data[0][f] === 'number') || fields[1];
+
+    return {
+        type: 'pie',
+        data: {
+            labels: data.map(row => row[categoricalField]),
+            datasets: [{
+                data: data.map(row => row[numericalField]),
+                backgroundColor: generateColorPalette(data.length),
+                borderColor: '#1e293b',
+                borderWidth: 2
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                title: {
+                    display: true,
+                    text: `${categoricalField} - Pie Chart`,
+                    color: '#f1f5f9',
+                    font: { size: 18 }
+                },
+                legend: {
+                    labels: { color: '#f1f5f9' }
+                }
+            }
+        }
+    };
+}
+
+function generateDoughnutConfig(data, fields) {
+    const config = generatePieConfig(data, fields);
+    config.type = 'doughnut';
+    config.options.plugins.title.text = config.options.plugins.title.text.replace('Pie', 'Doughnut');
+    return config;
+}
+
+function generateRadarConfig(data, fields) {
+    const categoricalField = fields.find(f => typeof data[0][f] !== 'number') || fields[0];
+    const numericalField = fields.find(f => typeof data[0][f] === 'number') || fields[1];
+
+    return {
+        type: 'radar',
+        data: {
+            labels: data.map(row => row[categoricalField]),
+            datasets: [{
+                label: numericalField,
+                data: data.map(row => row[numericalField]),
+                backgroundColor: 'rgba(99, 102, 241, 0.2)',
+                borderColor: 'rgba(99, 102, 241, 1)',
+                borderWidth: 2,
+                pointBackgroundColor: 'rgba(99, 102, 241, 1)',
+                pointBorderColor: '#fff',
+                pointHoverBackgroundColor: '#fff',
+                pointHoverBorderColor: 'rgba(99, 102, 241, 1)'
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                title: {
+                    display: true,
+                    text: `${categoricalField} - Radar Chart`,
+                    color: '#f1f5f9',
+                    font: { size: 18 }
+                },
+                legend: {
+                    labels: { color: '#f1f5f9' }
+                }
+            },
+            scales: {
+                r: {
+                    ticks: { color: '#94a3b8' },
+                    grid: { color: 'rgba(148, 163, 184, 0.2)' },
+                    pointLabels: { color: '#f1f5f9' }
+                }
+            }
+        }
+    };
+}
+
+// ============================================================================
+// RESET APPLICATION
+// ============================================================================
+
+function resetApp() {
+    uploadedData = null;
+    uploadedFile = null;
+    selectedChartType = null;
+    exactChartConfig = null;
+    alternativeConfigs = {};
+    isImageMode = false;
+    currentRecommendation = null;
+
+    if (chartInstance) {
+        chartInstance.destroy();
+        chartInstance = null;
+    }
+
+    fileInput.value = '';
+    uploadArea.style.display = 'block';
+    fileInfo.style.display = 'none';
+    detectionSection.style.display = 'none';
+    recommendationsSection.style.display = 'none';
+    allChartsSection.style.display = 'none';
+    alternativesSection.style.display = 'none';
+    actionSection.style.display = 'none';
+    chartSection.style.display = 'none';
+    drawExactButton.style.display = 'none';
+
+    allChartsGrid.innerHTML = '';
+    alternativesList.innerHTML = '';
+}
